@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Мои подарки - See.tg</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      body {
+        margin: 0;
+        padding: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      }
+
+      .gift-card {
+        transition: transform 0.2s, box-shadow 0.2s;
+      }
+
+      .gift-card:hover {
+        transform: translateY(-2px);
+      }
+
+      .gift-image {
+        width: 100%;
+        height: 200px;
+        object-fit: cover;
+        border-radius: 0.5rem;
+      }
+
+      .loading-spinner {
+        border: 3px solid rgba(255, 255, 255, 0.1);
+        border-top: 3px solid #ffffff;
+        border-radius: 50%;
+        width: 40px;
+        height: 40px;
+        animation: spin 1s linear infinite;
+      }
+
+      @keyframes spin {
+        0% {
+          transform: rotate(0deg);
+        }
+        100% {
+          transform: rotate(360deg);
+        }
+      }
+
+      .error-message {
+        background: rgba(239, 68, 68, 0.1);
+        border: 1px solid rgba(239, 68, 68, 0.3);
+      }
+
+      .empty-message {
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+      }
+    </style>
+  </head>
+  <body class="bg-[#212121] text-white min-h-screen">
+    <div class="container mx-auto px-4 py-6">
+      <!-- Header -->
+      <header class="mb-6">
+        <h1 class="text-2xl font-bold mb-2">Мои подарки</h1>
+        <p class="text-gray-400 text-sm">Список подарков из вашего Telegram-профиля</p>
+      </header>
+
+      <!-- Refresh Button -->
+      <div class="mb-6">
+        <button
+          id="refreshBtn"
+          class="w-full bg-[#3390ec] hover:bg-[#2a7bc8] text-white font-medium py-3 px-4 rounded-lg transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          onclick="loadGifts()">
+          <span id="refreshBtnText">🔄 Обновить</span>
+        </button>
+      </div>
+
+      <!-- Content Container -->
+      <div id="contentContainer">
+        <!-- Loading State -->
+        <div id="loadingState" class="text-center py-12">
+          <div class="loading-spinner mx-auto mb-4"></div>
+          <p class="text-gray-400">Загрузка подарков...</p>
+        </div>
+
+        <!-- Error State -->
+        <div id="errorState" class="hidden text-center py-12">
+          <div class="error-message rounded-lg p-6 mb-4">
+            <p class="text-red-400 font-medium mb-2">❌ Ошибка загрузки</p>
+            <p id="errorMessage" class="text-gray-300 text-sm"></p>
+          </div>
+          <button onclick="loadGifts()" class="bg-[#3390ec] hover:bg-[#2a7bc8] text-white font-medium py-2 px-6 rounded-lg transition-colors duration-200">
+            Попробовать снова
+          </button>
+        </div>
+
+        <!-- Empty State -->
+        <div id="emptyState" class="hidden text-center py-12">
+          <div class="empty-message rounded-lg p-6">
+            <p class="text-gray-300 font-medium mb-2">📦 Подарков не найдено</p>
+            <p class="text-gray-400 text-sm">У вас пока нет подарков в профиле</p>
+          </div>
+        </div>
+
+        <!-- Gifts Grid -->
+        <div id="giftsGrid" class="hidden grid grid-cols-2 gap-4">
+          <!-- Gift cards will be inserted here -->
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // Initialize Telegram Web App
+      let tg = window.Telegram?.WebApp;
+
+      if (tg) {
+        tg.ready();
+        tg.expand();
+
+        // Set theme colors
+        tg.setHeaderColor("#212121");
+        tg.setBackgroundColor("#212121");
+      }
+
+      // Get user ID from Telegram Web App
+      function getUserId() {
+        try {
+          if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) {
+            return tg.initDataUnsafe.user.id;
+          }
+
+          // Fallback: try to get from initData
+          if (tg && tg.initData) {
+            const params = new URLSearchParams(tg.initData);
+            const userStr = params.get("user");
+            if (userStr) {
+              const user = JSON.parse(decodeURIComponent(userStr));
+              return user.id;
+            }
+          }
+
+          return null;
+        } catch (error) {
+          console.error("Error getting user ID:", error);
+          return null;
+        }
+      }
+
+      // Show specific state
+      function showState(state) {
+        document.getElementById("loadingState").classList.add("hidden");
+        document.getElementById("errorState").classList.add("hidden");
+        document.getElementById("emptyState").classList.add("hidden");
+        document.getElementById("giftsGrid").classList.add("hidden");
+
+        if (state === "loading") {
+          document.getElementById("loadingState").classList.remove("hidden");
+        } else if (state === "error") {
+          document.getElementById("errorState").classList.remove("hidden");
+        } else if (state === "empty") {
+          document.getElementById("emptyState").classList.remove("hidden");
+        } else if (state === "gifts") {
+          document.getElementById("giftsGrid").classList.remove("hidden");
+        }
+      }
+
+      // Set error message
+      function setErrorMessage(message) {
+        document.getElementById("errorMessage").textContent = message;
+      }
+
+      // Render gifts
+      function renderGifts(gifts) {
+        const grid = document.getElementById("giftsGrid");
+        grid.innerHTML = "";
+
+        if (!gifts || gifts.length === 0) {
+          showState("empty");
+          return;
+        }
+
+        gifts.forEach((gift, index) => {
+          const card = document.createElement("div");
+          card.className = "gift-card bg-[#2a2a2a] rounded-lg p-3 shadow-lg";
+
+          const imageUrl = gift.image || gift.thumbnail || gift.preview || "";
+          const giftName = gift.name || gift.title || `Подарок #${index + 1}`;
+          const giftNumber = gift.number || gift.id || index + 1;
+
+          card.innerHTML = `
+                    <div class="mb-3">
+                        ${
+                          imageUrl
+                            ? `<img src="${imageUrl}" alt="${giftName}" class="gift-image" onerror="this.src='data:image/svg+xml,%3Csvg xmlns=\\'http://www.w3.org/2000/svg\\' width=\\'200\\' height=\\'200\\'%3E%3Crect fill=\\'%23333\\' width=\\'200\\' height=\\'200\\'/%3E%3Ctext fill=\\'%23999\\' font-family=\\'sans-serif\\' font-size=\\'20\\' x=\\'50%25\\' y=\\'50%25\\' text-anchor=\\'middle\\' dy=\\'.3em\\'%3E🎁%3C/text%3E%3C/svg%3E';" />`
+                            : `<div class="gift-image bg-[#333] flex items-center justify-center text-4xl">🎁</div>`
+                        }
+                    </div>
+                    <div class="text-center">
+                        <p class="text-white font-medium text-sm mb-1 line-clamp-2">${giftName}</p>
+                        ${giftNumber ? `<p class="text-gray-400 text-xs">#${giftNumber}</p>` : ""}
+                    </div>
+                `;
+
+          grid.appendChild(card);
+        });
+
+        showState("gifts");
+      }
+
+      // Load gifts from API
+      async function loadGifts() {
+        const refreshBtn = document.getElementById("refreshBtn");
+        const refreshBtnText = document.getElementById("refreshBtnText");
+
+        // Disable refresh button
+        refreshBtn.disabled = true;
+        refreshBtnText.textContent = "⏳ Загрузка...";
+
+        showState("loading");
+
+        try {
+          const userId = getUserId();
+
+          if (!userId) {
+            throw new Error("Не удалось определить ID пользователя. Убедитесь, что приложение открыто через Telegram.");
+          }
+
+          const apiUrl = `https://api.see.tg/getGifts?id=${userId}`;
+
+          const response = await fetch(apiUrl, {
+            method: "GET",
+            headers: {
+              Accept: "application/json",
+            },
+          });
+
+          if (!response.ok) {
+            throw new Error(`Ошибка API: ${response.status} ${response.statusText}`);
+          }
+
+          const data = await response.json();
+
+          // Handle different response formats
+          let gifts = [];
+
+          if (Array.isArray(data)) {
+            gifts = data;
+          } else if (data.gifts && Array.isArray(data.gifts)) {
+            gifts = data.gifts;
+          } else if (data.data && Array.isArray(data.data)) {
+            gifts = data.data;
+          } else if (data.items && Array.isArray(data.items)) {
+            gifts = data.items;
+          } else if (data.result && Array.isArray(data.result)) {
+            gifts = data.result;
+          } else {
+            // If response is an object but not an array, try to extract gifts
+            console.log("Unexpected API response format:", data);
+            gifts = [];
+          }
+
+          renderGifts(gifts);
+        } catch (error) {
+          console.error("Error loading gifts:", error);
+          setErrorMessage(error.message || "Произошла неизвестная ошибка при загрузке подарков.");
+          showState("error");
+        } finally {
+          // Enable refresh button
+          refreshBtn.disabled = false;
+          refreshBtnText.textContent = "🔄 Обновить";
+        }
+      }
+
+      // Initialize on page load
+      document.addEventListener("DOMContentLoaded", () => {
+        loadGifts();
+      });
+    </script>
+  </body>
+</html>
